@@ -1,0 +1,28 @@
+name: Daily repository stats
+on:
+  schedule:
+    - cron: '23 15 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: daily-repository-stats
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Record repository activity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          file="$repo/contents/.github/daily-repository-stats.json"
+          day=$(date -u +%F)
+          stats=$(gh api "$repo" | jq --arg date "$day" '{date_utc:$date, stars:.stargazers_count, forks:.forks_count, open_issues_and_prs:.open_issues_count}')
+          args=()
+          if old=$(gh api "$file" 2>/dev/null); then
+            if [[ $(jq -r '.content | @base64d | fromjson | .date_utc' <<< "$old") == "$day" ]]; then exit 0; fi
+            args=(-f "sha=$(jq -r .sha <<< "$old")")
+          fi
+          gh api --silent -X PUT "$file" "${args[@]}"             -f "message=chore: automated repository stats for $day"             -f 'author[name]=kirbasaylin'             -f 'author[email]=130582423+kirbasaylin@users.noreply.github.com'             -f "content=$(printf '%s\n' "$stats" | base64 -w0)"
